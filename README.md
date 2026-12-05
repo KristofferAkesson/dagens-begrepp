@@ -10,11 +10,11 @@ Appens kod ligger i ett eget repo.
 | --- | --- |
 | `begrepp.json` | Alla begrepp, ett per dag, i datumordning. |
 | `scripts/validera.py` | Kontrollerar filen. Körs automatiskt vid varje ändring. |
-| `scripts/posta_slack.py` | Postar dagens begrepp i Slack-kanalen. Körs klockan 09.30 varje dag av GitHub. |
+| `scripts/posta_slack.py` | Schemalägger begreppen i Slack så att de postas exakt 09.30, eller postar via webhook. Körs av GitHub. |
 | `scripts/exportera_slack.py` | Skapar kalkylarket för det äldre Slack-flödet i Workflow Builder. |
 | `scripts/test_skript.py` | Tester för de två skripten. |
 | `.github/workflows/validera.yml` | Kör testerna och valideringen på GitHub. |
-| `.github/workflows/slack.yml` | Postar dagens begrepp i Slack klockan 09.30 och håller sig självt aktivt. |
+| `.github/workflows/slack.yml` | Ser till att dagens begrepp postas i Slack klockan 09.30 och håller sig självt aktivt. |
 
 ## Så fungerar kalendariet
 
@@ -92,13 +92,19 @@ python3 -m unittest discover scripts
 
 ## Slack
 
-Varje dag klockan 09.30 svensk tid, både sommar och vinter, postar GitHub dagens begrepp i Slack-kanalen. Det är begreppet med dagens datum i `begrepp.json`, samma som i apparna, så Slack och apparna visar alltid samma begrepp samma dag. En dag utan begrepp postas ingenting.
+Varje dag klockan 09.30 svensk tid, både sommar och vinter, postas dagens begrepp i Slack-kanalen. Det är begreppet med dagens datum i `begrepp.json`, samma som i apparna, så Slack och apparna visar alltid samma begrepp samma dag. En dag utan begrepp postas ingenting.
 
 ### Klockslaget
 
-GitHub anger scheman i UTC och känner inte till sommartid. Arbetsflödet körs därför två gånger varje morgon, 07.30 UTC och 08.30 UTC. Skriptet får veta vilket schema som startade körningen och postar bara när det motsvarar 09.30 i Stockholm den dagen: 07.30 UTC på sommaren och 08.30 UTC på vintern. Den andra körningen avslutas utan att posta. På så sätt postas begreppet en gång per dag, även de dagar klockan ställs om.
+GitHub startar schemalagda körningar när det finns ledig kapacitet, inte på exakt tid. I december 2026 kom postningen därför ibland flera timmar sent, som mest 18.20. Därför postar arbetsflödet inte själv när repot har en Slack-bot. Var tredje timme lägger det i stället dagens och de närmaste sex dagarnas begrepp som **schemalagda meddelanden** i Slack, och Slack postar dem exakt 09.30 svensk tid, både sommar och vinter.
 
-GitHub kan starta schemalagda körningar några minuter sent, ibland mer när det är mycket trafik. Skriptet räknar från schemat och inte från när körningen startade, så en sen körning postar ändå rätt begrepp, bara lite senare.
+- Varje körning tar bort de meddelanden som arbetsflödet redan har schemalagt för samma dagar och lägger in dem igen. Varje dag har alltså exakt ett meddelande, och en rättelse i `begrepp.json` följer med till nästa postning.
+- Ett meddelande som ska postas inom tio minuter rörs inte.
+- Står GitHub still en eller flera dagar har Slack ändå begreppen för en vecka framåt.
+- Två körningar arbetar aldrig samtidigt (`concurrency` i arbetsflödet), så samma dag kan inte få två meddelanden.
+- Meddelanden som en bot har schemalagt syns inte i Slacks lista över schemalagda meddelanden. Vilka dagar som är schemalagda står i loggen för varje körning under fliken Actions.
+
+**Utan Slack-bot**, till exempel innan den är inställd, postas begreppet som förut via webhooken. Arbetsflödet körs då 07.30 och 08.30 UTC, och skriptet postar bara i den körning som motsvarar 09.30 i Stockholm den dagen. GitHub kan starta körningen sent, och då kommer postningen lika sent.
 
 ### Arbetsflödet hålls aktivt
 
@@ -110,9 +116,20 @@ Meddelandet har rubrik, område och datum, förklaringen, exemplet, Kärnan, nyc
 
 ### Inställning, en gång
 
+Webhook (krävs, används när ingen Slack-bot finns och vid manuell postning):
+
 1. Skapa en inkommande webhook till kanalen i Slack (en Slack-app med Incoming Webhooks). Det kräver behörighet att lägga till appar i arbetsytan.
 2. Lägg webbadressen som hemlighet i repot: Settings › Secrets and variables › Actions › New repository secret, med namnet `SLACK_WEBHOOK_URL`.
 3. Stäng av det gamla flödet i Workflow Builder, så att begreppet inte postas två gånger.
+
+Slack-bot (för postning exakt 09.30):
+
+1. Öppna samma Slack-app på [api.slack.com/apps](https://api.slack.com/apps). Under **OAuth & Permissions › Scopes › Bot Token Scopes**, lägg till `chat:write`.
+2. Välj **Reinstall to Workspace** (eller **Install to Workspace**) högst upp på samma sida och godkänn.
+3. Kopiera **Bot User OAuth Token** (börjar med `xoxb-`) och lägg den som hemlighet i repot med namnet `SLACK_BOT_TOKEN`.
+4. Bjud in appen till kanalen: skriv `/invite @appens namn` i kanalen.
+5. Hämta kanalens id: högerklicka på kanalen, välj **Visa kanalinformation** (View channel details); id:t står längst ner och börjar med `C`. Lägg det som **variabel** (inte hemlighet) i repot: Settings › Secrets and variables › Actions › fliken Variables › New repository variable, med namnet `SLACK_KANAL`.
+6. Prova: Actions › **Posta i Slack** › **Run workflow**, kryssa i "Schemalägg de närmaste dagarnas begrepp" och ta bort krysset för "Visa meddelandet i loggen utan att posta". Loggen visar vilka dagar som har schemalagts.
 
 ### Prova
 
@@ -124,9 +141,10 @@ På egen dator:
 python3 scripts/posta_slack.py --prova
 python3 scripts/posta_slack.py --datum 2026-11-10 --prova
 python3 scripts/posta_slack.py --schema "30 8 * * *" --prova
+python3 scripts/posta_slack.py --schemalagg --prova
 ```
 
-Den sista visar vad den schemalagda körningen 08.30 UTC skulle göra i dag.
+Den tredje visar vad den schemalagda körningen 08.30 UTC skulle göra i dag med webhook, och den sista vilka begrepp som skulle schemaläggas i Slack, utan att anropa Slack.
 
 ## Exportera till Slack-arket (äldre flöde)
 

@@ -16,8 +16,17 @@ GitHub anger scheman i UTC och känner inte till sommartid. Arbetsflödet schema
 Stockholm den dagen: 07.30 UTC på sommaren och 08.30 UTC på vintern. Så postas begreppet en gång
 per dag, även de dagar klockan ställs om.
 
-Webbadressen till kanalen läses från miljövariabeln SLACK_WEBHOOK_URL, som i GitHub ligger som
-hemlighet i repot. Skriptet använder bara Pythons standardbibliotek.
+Exakt klockslag: GitHub startar schemalagda körningar när det finns ledig kapacitet, ibland flera
+timmar sent. Med --schemalagg postar skriptet därför inte själv. Det lägger i stället dagens och de
+närmaste dagarnas begrepp som schemalagda meddelanden i Slack, och Slack postar dem exakt 09.30.
+Varje körning byter ut de schemalagda meddelandena, så att en rättelse i texten följer med.
+
+    SLACK_BOT_TOKEN=… SLACK_KANAL=C0123… python3 scripts/posta_slack.py --schemalagg
+    python3 scripts/posta_slack.py --schemalagg --prova     visa planen utan att anropa Slack
+
+Webbadressen till kanalen läses från miljövariabeln SLACK_WEBHOOK_URL, och för schemaläggning
+bot-token och kanalens id från SLACK_BOT_TOKEN och SLACK_KANAL. I GitHub ligger de som hemligheter
+och variabler i repot. Skriptet använder bara Pythons standardbibliotek.
 """
 
 from __future__ import annotations
@@ -35,6 +44,13 @@ TIDSZON = ZoneInfo("Europe/Stockholm")
 UTC = dt.timezone.utc
 #: Klockslaget då begreppet postas, i svensk tid.
 POSTNINGSTID = dt.time(9, 30)
+#: Hur många dagar framåt som schemaläggs, i dag inräknat. Står GitHub still några dagar har Slack
+#: ändå begreppen. Slack tillåter schemaläggning upp till 120 dagar framåt.
+DAGAR_FRAMAT = 7
+#: Ett meddelande som ska postas inom så här kort tid rörs inte, så att det inte tas bort precis
+#: när Slack håller på att posta det.
+MARGINAL = dt.timedelta(minutes=10)
+SLACK_API = "https://slack.com/api/"
 EXEMPELTYP = {"verkligt": "Verkligt exempel", "illustrativt": "Illustrativt exempel"}
 MANADER = ["januari", "februari", "mars", "april", "maj", "juni", "juli", "augusti", "september",
            "oktober", "november", "december"]
@@ -111,17 +127,118 @@ def posta(webhook: str, data: dict) -> None:
             raise RuntimeError(f"Slack svarade med felkod {svar.status}.")
 
 
-def main(argv: list[str] | None = None, nu: dt.datetime | None = None) -> int:
-    """`nu` är klockan i UTC, för tester; standard är nu."""
+def postningstid(dag: dt.date) -> dt.datetime:
+    """09.30 svensk tid den dagen, med rätt tidsskillnad mot UTC även när klockan ställs om."""
+    return dt.datetime.combine(dag, POSTNINGSTID, tzinfo=TIDSZON)
+
+
+def plan(fil: dict, nu: dt.datetime, dagar: int = DAGAR_FRAMAT) -> list[tuple[dt.datetime, dict]]:
+    """Begreppen som ska ligga schemalagda i Slack: (postningstid, begrepp) för i dag och de närmaste
+    dagarna. Dagar utan begrepp hoppas över, liksom en postningstid som redan har passerat eller
+    ligger inom MARGINAL."""
+    idag = nu.astimezone(TIDSZON).date()
+    planerade = []
+    for steg in range(dagar):
+        dag = idag + dt.timedelta(days=steg)
+        tid = postningstid(dag)
+        b = dagens_begrepp(fil, dag)
+        if b is not None and tid > nu + MARGINAL:
+            planerade.append((tid, b))
+    return planerade
+
+
+class SlackFel(RuntimeError):
+    pass
+
+
+def slack_anrop(token: str):
+    """En funktion som anropar Slacks Web API med bot-token och returnerar svaret, eller kastar
+    SlackFel. Testerna ersätter den med en låtsas-Slack."""
+    def anropa(metod: str, data: dict) -> dict:
+        begaran = urllib.request.Request(
+            SLACK_API + metod, data=json.dumps(data).encode("utf-8"), method="POST",
+            headers={"Content-Type": "application/json; charset=utf-8", "Authorization": f"Bearer {token}"})
+        with urllib.request.urlopen(begaran, timeout=30) as svar:
+            svaret = json.loads(svar.read().decode("utf-8"))
+        if not svaret.get("ok"):
+            raise SlackFel(f"Slack svarade {svaret.get('error', 'okänt fel')} på {metod}.")
+        return svaret
+    return anropa
+
+
+def schemalagda(anropa, kanal: str, fran: dt.datetime, till: dt.datetime) -> list[dict]:
+    """Meddelanden som appen redan har schemalagt i kanalen mellan två tidpunkter."""
+    meddelanden, cursor = [], None
+    while True:
+        data = {"channel": kanal, "oldest": str(int(fran.timestamp())), "latest": str(int(till.timestamp())),
+                "limit": 100}
+        if cursor:
+            data["cursor"] = cursor
+        svar = anropa("chat.scheduledMessages.list", data)
+        meddelanden += svar.get("scheduled_messages", [])
+        cursor = (svar.get("response_metadata") or {}).get("next_cursor")
+        if not cursor:
+            return meddelanden
+
+
+def schemalagg(fil: dict, nu: dt.datetime, anropa, kanal: str) -> list[str]:
+    """Lägger planens begrepp som schemalagda meddelanden i Slack. Meddelanden som appen redan har
+    schemalagt för samma tidpunkter tas först bort, så att varje dag har exakt ett och texten alltid
+    är den senaste. Returnerar en rad per dag, för loggen."""
+    planerade = plan(fil, nu)
+    if not planerade:
+        return []
+    tider = {int(tid.timestamp()) for tid, _ in planerade}
+    befintliga = schemalagda(anropa, kanal, planerade[0][0] - dt.timedelta(minutes=1),
+                             planerade[-1][0] + dt.timedelta(minutes=1))
+    for m in befintliga:
+        if int(m.get("post_at", 0)) in tider:
+            anropa("chat.deleteScheduledMessage", {"channel": kanal, "scheduled_message_id": m["id"]})
+    rader = []
+    for tid, b in planerade:
+        data = meddelande(b, tid.date())
+        anropa("chat.scheduleMessage", {"channel": kanal, "post_at": int(tid.timestamp()),
+                                        "text": data["text"], "blocks": data["blocks"]})
+        rader.append(f"{tid:%Y-%m-%d %H.%M}: {b['id']} ({b['rubrik']})")
+    return rader
+
+
+def main(argv: list[str] | None = None, nu: dt.datetime | None = None, anropa=None) -> int:
+    """`nu` är klockan i UTC och `anropa` en låtsas-Slack, båda för tester."""
     parser = argparse.ArgumentParser(description="Postar dagens begrepp i Slack.")
     parser.add_argument("--fil", default="begrepp.json")
     parser.add_argument("--datum", metavar="ÅÅÅÅ-MM-DD", help="annan dag än i dag, för att prova")
     parser.add_argument("--prova", action="store_true", help="skriv ut meddelandet i stället för att posta")
     parser.add_argument("--schema", metavar="CRON",
                         help="schemat som startade körningen (github.event.schedule); postar bara om det är 09.30 svensk tid")
+    parser.add_argument("--schemalagg", action="store_true",
+                        help=f"lägg dagens och de närmaste {DAGAR_FRAMAT} dagarnas begrepp som schemalagda meddelanden i Slack")
     args = parser.parse_args(argv)
 
     nu = nu or dt.datetime.now(UTC)
+    if args.schemalagg:
+        with open(args.fil, encoding="utf-8") as f:
+            fil = json.load(f)
+        if args.prova:
+            planerade = plan(fil, nu)
+            print(f"Skulle schemalägga {len(planerade)} begrepp:")
+            for tid, b in planerade:
+                print(f"  {tid:%Y-%m-%d %H.%M}: {b['id']} ({b['rubrik']})")
+            return 0
+        kanal = os.environ.get("SLACK_KANAL", "").strip()
+        token = os.environ.get("SLACK_BOT_TOKEN", "").strip()
+        if not kanal or not (token or anropa):
+            print("FEL: SLACK_BOT_TOKEN och SLACK_KANAL behövs för att schemalägga.")
+            return 1
+        try:
+            rader = schemalagg(fil, nu, anropa or slack_anrop(token), kanal)
+        except SlackFel as fel:
+            print(f"FEL: {fel}")
+            return 1
+        print(f"Schemalade {len(rader)} begrepp i Slack:" if rader else "Inget att schemalägga.")
+        for rad in rader:
+            print(f"  {rad}")
+        return 0
     if args.schema:
         if not ska_posta(args.schema, nu):
             tid = schemalagd_tid(args.schema, nu)
