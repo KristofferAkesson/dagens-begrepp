@@ -8,6 +8,12 @@ name: Posta i Slack
 # postas en gång per dag, även när klockan ställs om. GitHub kan starta schemalagda körningar några
 # minuter sent; skriptet räknar från schemat, inte från när körningen startade.
 #
+# Exakt 09.30: GitHub startar schemalagda körningar när det finns ledig kapacitet, ibland flera
+# timmar sent. När repot har en Slack-bot (hemligheten SLACK_BOT_TOKEN och variabeln SLACK_KANAL)
+# postar arbetsflödet därför inte själv. Var tredje timme lägger det i stället dagens och de
+# närmaste dagarnas begrepp som schemalagda meddelanden i Slack, som Slack postar exakt 09.30.
+# Utan bot postas det via webhooken som förut, med de två morgonkörningarna.
+#
 # Schemalagda arbetsflöden i publika repon stängs av efter 60 dagar utan aktivitet i repot. Den
 # första varje månad återaktiverar jobbet "hall-aktivt" därför arbetsflödet via GitHubs API, så att
 # det aldrig hinner gå 60 dagar.
@@ -15,6 +21,7 @@ on:
   schedule:
     - cron: "30 7 * * *"
     - cron: "30 8 * * *"
+    - cron: "17 */3 * * *"
     - cron: "0 4 1 * *"
   # Manuell körning från fliken Actions, t.ex. för att prova. Postar direkt, oavsett klockslag.
   workflow_dispatch:
@@ -26,9 +33,18 @@ on:
         description: "Visa meddelandet i loggen utan att posta"
         type: boolean
         default: true
+      schemalagg:
+        description: "Schemalägg de närmaste dagarnas begrepp i Slack i stället för att posta nu"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+
+# Två körningar får aldrig schemalägga samtidigt, då kunde samma dag få två meddelanden.
+concurrency:
+  group: posta-i-slack
+  cancel-in-progress: false
 
 jobs:
   posta:
@@ -44,12 +60,27 @@ jobs:
       - name: Posta dagens begrepp
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_KANAL: ${{ vars.SLACK_KANAL }}
           # Tomt vid manuell körning; då postas det direkt, som förut.
           SCHEMA: ${{ github.event.schedule }}
           DATUM: ${{ inputs.datum }}
           PROVA: ${{ inputs.prova }}
+          SCHEMALAGG: ${{ inputs.schemalagg }}
         run: |
           set -- --fil begrepp.json
+          # Med Slack-bot schemaläggs begreppen i Slack, både vid schemalagda körningar och när
+          # det väljs vid en manuell körning.
+          if [ -n "$SLACK_BOT_TOKEN" ] && [ -n "$SLACK_KANAL" ] && { [ -n "$SCHEMA" ] || [ "$SCHEMALAGG" = "true" ]; }; then
+            set -- "$@" --schemalagg
+            if [ "$PROVA" = "true" ] && [ "$SCHEMALAGG" = "true" ]; then set -- "$@" --prova; fi
+            python scripts/posta_slack.py "$@"
+            exit 0
+          fi
+          if [ "$SCHEMALAGG" = "true" ]; then
+            echo "Schemaläggning kräver hemligheten SLACK_BOT_TOKEN och variabeln SLACK_KANAL."
+            exit 1
+          fi
           if [ -n "$SCHEMA" ]; then set -- "$@" --schema "$SCHEMA"; fi
           if [ -n "$DATUM" ]; then set -- "$@" --datum "$DATUM"; fi
           if [ "$PROVA" = "true" ]; then set -- "$@" --prova; fi

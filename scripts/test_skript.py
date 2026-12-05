@@ -361,6 +361,161 @@ class PostningstidTests(unittest.TestCase):
             self.assertIn("Rubrik 2", utdata.getvalue())
 
 
+class LatsasSlack:
+    """Slacks schemalagda meddelanden i minnet, med samma tre metoder som skriptet anropar."""
+
+    def __init__(self):
+        self.meddelanden: dict[str, dict] = {}
+        self.anrop: list[str] = []
+        self._nasta = 0
+
+    def __call__(self, metod: str, data: dict) -> dict:
+        self.anrop.append(metod)
+        if metod == "chat.scheduledMessages.list":
+            fran, till = int(data["oldest"]), int(data["latest"])
+            return {"ok": True, "scheduled_messages": [m for m in self.meddelanden.values()
+                                                       if fran <= m["post_at"] <= till]}
+        if metod == "chat.deleteScheduledMessage":
+            del self.meddelanden[data["scheduled_message_id"]]
+            return {"ok": True}
+        if metod == "chat.scheduleMessage":
+            self._nasta += 1
+            mid = f"Q{self._nasta}"
+            self.meddelanden[mid] = {"id": mid, "channel_id": data["channel"], "post_at": data["post_at"],
+                                     "text": data["text"]}
+            return {"ok": True, "scheduled_message_id": mid}
+        raise AssertionError(metod)
+
+    def tider(self) -> list[str]:
+        return sorted(dt.datetime.fromtimestamp(m["post_at"], posta_slack.TIDSZON).strftime("%Y-%m-%d %H.%M")
+                      for m in self.meddelanden.values())
+
+    def texter(self) -> list[str]:
+        return [m["text"] for m in sorted(self.meddelanden.values(), key=lambda m: m["post_at"])]
+
+
+class SchemalaggTests(unittest.TestCase):
+    """Med Slack-bot postar Slack själv exakt 09.30, oavsett när GitHub startar körningen."""
+
+    @staticmethod
+    def klockan(datum: str, timme: int, minut: int = 0) -> dt.datetime:
+        return dt.datetime.fromisoformat(datum).replace(hour=timme, minute=minut, tzinfo=dt.timezone.utc)
+
+    def test_postningstiden_ar_0930_svensk_tid_aret_runt(self):
+        self.assertEqual(posta_slack.postningstid(dt.date(2027, 1, 15)).astimezone(dt.timezone.utc).hour, 8)
+        self.assertEqual(posta_slack.postningstid(dt.date(2027, 7, 1)).astimezone(dt.timezone.utc).hour, 7)
+        # Dagen sommartiden börjar respektive slutar.
+        self.assertEqual(posta_slack.postningstid(dt.date(2027, 3, 28)).astimezone(dt.timezone.utc).hour, 7)
+        self.assertEqual(posta_slack.postningstid(dt.date(2026, 10, 25)).astimezone(dt.timezone.utc).hour, 8)
+
+    def test_schemalagger_i_dag_och_sex_dagar_till(self):
+        slack = LatsasSlack()
+        rader = posta_slack.schemalagg(fil(20), self.klockan("2026-11-05", 4), slack, "C1")
+        self.assertEqual(len(rader), 7)
+        self.assertEqual(slack.tider(), [f"2026-11-{d:02d} 09.30" for d in range(5, 12)])
+        self.assertEqual(slack.texter()[0], "Dagens begrepp: Rubrik 3")  # 5 november
+
+    def test_en_sen_korning_hoppar_over_dagens_tid_men_fyller_pa_framat(self):
+        # GitHub startade 18.20 svensk tid: dagens begrepp är redan postat av Slack.
+        slack = LatsasSlack()
+        posta_slack.schemalagg(fil(60), self.klockan("2026-12-05", 17, 20), slack, "C1")
+        self.assertEqual(slack.tider()[0], "2026-12-06 09.30")
+        self.assertEqual(len(slack.tider()), 6)
+
+    def test_rors_inte_strax_fore_postning(self):
+        slack = LatsasSlack()
+        posta_slack.schemalagg(fil(20), self.klockan("2026-11-05", 4), slack, "C1")
+        dagens = next(m["id"] for m in slack.meddelanden.values() if m["text"].endswith("Rubrik 3"))
+        # 09.25 svensk tid (08.25 UTC): dagens meddelande ligger kvar orört.
+        posta_slack.schemalagg(fil(20), self.klockan("2026-11-05", 8, 25), slack, "C1")
+        self.assertIn(dagens, slack.meddelanden)
+        self.assertEqual(slack.tider().count("2026-11-05 09.30"), 1)
+
+    def test_upprepade_korningar_ger_ett_meddelande_per_dag(self):
+        slack = LatsasSlack()
+        for timme in (0, 3, 6):
+            posta_slack.schemalagg(fil(20), self.klockan("2026-11-05", timme, 17), slack, "C1")
+        self.assertEqual(len(slack.tider()), 7)
+        self.assertEqual(len(set(slack.tider())), 7)
+
+    def test_en_rattelse_byter_ut_det_schemalagda_meddelandet(self):
+        slack = LatsasSlack()
+        data = fil(20)
+        posta_slack.schemalagg(data, self.klockan("2026-11-05", 4), slack, "C1")
+        data["begrepp"][3]["rubrik"] = "Rättad rubrik"  # 6 november
+        posta_slack.schemalagg(data, self.klockan("2026-11-05", 7), slack, "C1")
+        self.assertIn("Dagens begrepp: Rättad rubrik", slack.texter())
+        self.assertNotIn("Dagens begrepp: Rubrik 4", slack.texter())
+
+    def test_dagar_utan_begrepp_schemalaggs_inte(self):
+        slack = LatsasSlack()
+        rader = posta_slack.schemalagg(fil(3), self.klockan("2026-11-04", 4), slack, "C1")  # 3–5 nov
+        self.assertEqual(slack.tider(), ["2026-11-04 09.30", "2026-11-05 09.30"])
+        self.assertEqual(len(rader), 2)
+
+    def test_main_utan_token_ar_ett_fel_och_prova_anropar_inte_slack(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as mapp:
+            sokvag = ExporteraSlackTests._skriv(mapp, fil(20))
+            sparade = {k: os.environ.pop(k, None) for k in ("SLACK_BOT_TOKEN", "SLACK_KANAL")}
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(posta_slack.main(["--fil", sokvag, "--schemalagg"],
+                                                      nu=self.klockan("2026-11-05", 4)), 1)
+                utdata = io.StringIO()
+                with contextlib.redirect_stdout(utdata):
+                    kod = posta_slack.main(["--fil", sokvag, "--schemalagg", "--prova"],
+                                           nu=self.klockan("2026-11-05", 4))
+            finally:
+                for k, v in sparade.items():
+                    if v is not None:
+                        os.environ[k] = v
+            self.assertEqual(kod, 0)
+            self.assertIn("Skulle schemalägga 7 begrepp", utdata.getvalue())
+            self.assertIn("2026-11-05 09.30: 2026-q4-003", utdata.getvalue())
+
+    def test_main_schemalagger_med_kanal_och_slack(self):
+        import contextlib
+        import io
+        slack = LatsasSlack()
+        with tempfile.TemporaryDirectory() as mapp:
+            sokvag = ExporteraSlackTests._skriv(mapp, fil(20))
+            gammal = os.environ.get("SLACK_KANAL")
+            os.environ["SLACK_KANAL"] = "C1"
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    kod = posta_slack.main(["--fil", sokvag, "--schemalagg"], nu=self.klockan("2026-11-05", 4),
+                                           anropa=slack)
+            finally:
+                if gammal is None:
+                    os.environ.pop("SLACK_KANAL")
+                else:
+                    os.environ["SLACK_KANAL"] = gammal
+        self.assertEqual(kod, 0)
+        self.assertEqual(len(slack.tider()), 7)
+
+    def test_slackfel_ger_felkod(self):
+        import contextlib
+        import io
+
+        def trasig(metod, data):
+            raise posta_slack.SlackFel("Slack svarade not_in_channel på chat.scheduleMessage.")
+
+        with tempfile.TemporaryDirectory() as mapp:
+            sokvag = ExporteraSlackTests._skriv(mapp, fil(20))
+            os.environ["SLACK_KANAL"] = "C1"
+            utdata = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(utdata):
+                    kod = posta_slack.main(["--fil", sokvag, "--schemalagg"], nu=self.klockan("2026-11-05", 4),
+                                           anropa=trasig)
+            finally:
+                os.environ.pop("SLACK_KANAL")
+        self.assertEqual(kod, 1)
+        self.assertIn("not_in_channel", utdata.getvalue())
+
+
 def json_text(data: dict) -> str:
     import json
     return json.dumps(data, ensure_ascii=False)
