@@ -13,7 +13,7 @@ Appens kod ligger i ett eget repo.
 | `scripts/posta_slack.py` | Schemalägger begreppen i Slack så att de postas exakt 09.30, eller postar via webhook. Körs av GitHub. |
 | `scripts/exportera_slack.py` | Skapar kalkylarket för det äldre Slack-flödet i Workflow Builder. |
 | `scripts/test_skript.py` | Tester för de två skripten. |
-| `.github/workflows/validera.yml` | Kör testerna och valideringen på GitHub. |
+| `.github/workflows/validera.yml` | Kör testerna och valideringen på GitHub, i varje pull request och vid push till main. |
 | `.github/workflows/slack.yml` | Ser till att dagens begrepp postas i Slack klockan 09.30 och håller sig självt aktivt. |
 
 ## Så fungerar kalendariet
@@ -50,10 +50,11 @@ Valideringen stoppar en ändring om något av följande gäller:
 3. Ett fält saknas eller är tomt. `exempel_typ` måste vara `verkligt` eller `illustrativt`.
 4. Datumen har luckor eller ligger i fel ordning.
 5. Ett begrepp vars datum har kommit har tagits bort eller fått nytt id eller nytt datum. Det gäller även dagens begrepp. Rättelser av texten är tillåtna.
-6. Innehållet har ändrats men `innehallsversion` är densamma som förut.
+6. Innehållet har ändrats men `innehallsversion` är densamma som förut, eller `innehallsversion` är lägre än förut. Versionen måste öka, eftersom apparna använder den för att avgöra vilken fil som är nyast: `2026-11-03` < `2026-11-03.2` < `2026-11-04`.
 7. En text innehåller tankstreck som delar upp meningar (KAN:s skrivregler). Tankstreck i intervall, som 0–6, är tillåtna.
+8. Två begrepp från samma område ligger på två dagar i rad. Bara par där den senare dagen ännu inte har kommit kontrolleras, eftersom ett par som redan har visats inte går att ändra. Byt plats med ett närliggande begrepp i samma period.
 
-Begrepp med datum i framtiden får bytas ut eller tas bort fritt, eftersom ingen har sett dem än. Tänk då på att datumen fortfarande ska följa på varandra utan luckor.
+Begrepp med datum i framtiden får bytas ut eller tas bort fritt, eftersom ingen har sett dem än. Tänk då på att datumen fortfarande ska följa på varandra utan luckor och att samma område inte får hamna två dagar i rad.
 
 ## Lägga till nya begrepp
 

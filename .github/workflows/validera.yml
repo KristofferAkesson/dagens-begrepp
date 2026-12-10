@@ -1,9 +1,16 @@
 name: Validera
 
-# Körs vid varje push och pull request. Skyddsregeln på main kräver att jobbet "validera" går igenom.
+# Körs vid varje pull request och vid push till main. Skyddsregeln på main kräver att jobbet
+# "validera" går igenom i pull requesten. Push till andra grenar körs inte, eftersom deras
+# pull request redan kör valideringen; annars kördes den två gånger.
 on:
   push:
+    branches: [main]
   pull_request:
+
+# Valideringen läser bara repot.
+permissions:
+  contents: read
 
 jobs:
   validera:

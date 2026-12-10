@@ -19,8 +19,13 @@ from validera import validera  # noqa: E402
 IDAG = dt.date(2026, 11, 5)
 
 
+# Testbegreppen växlar område, så att inget område förekommer två dagar i rad.
+OMRADEN = ["Strategi och affär", "Varumärke och tillväxt", "Digitalt, data och AI"]
+
+
 def begrepp(nr: int, datum: str) -> dict:
-    return {"id": f"2026-q4-{nr:03d}", "datum": datum, "omrade": "Strategi och affär", "rubrik": f"Rubrik {nr}",
+    return {"id": f"2026-q4-{nr:03d}", "datum": datum, "omrade": OMRADEN[(nr - 1) % len(OMRADEN)],
+            "rubrik": f"Rubrik {nr}",
             "brodtext": "Brödtext.", "exempel": "Exempel.", "exempel_typ": "illustrativt", "karnan": "Kärnan.",
             "termer": ["term"], "las_vidare": ["sökord"], "period": "Månad 1", "granskad": "2026-10-17"}
 
@@ -42,7 +47,8 @@ class ValideraTests(unittest.TestCase):
         import json
         sokvag = os.path.join(os.path.dirname(__file__), "..", "begrepp.json")
         with open(sokvag, encoding="utf-8") as f:
-            self.assertEqual(validera(json.load(f), None, IDAG), [])
+            # Dagens datum, som på GitHub: par som redan har visats räknas inte.
+            self.assertEqual(validera(json.load(f), None), [])
 
     def test_fel_schemaversion(self):
         data = fil()
@@ -168,6 +174,49 @@ class ValideraTests(unittest.TestCase):
         ny = fil(antal=7)
         ny["innehallsversion"] = "2026-11-04"
         self.assertEqual(validera(ny, gammal, IDAG), [])
+
+    # MARK: Område två dagar i rad
+
+    def test_samma_omrade_tva_framtida_dagar_i_rad_ar_fel(self):
+        data = fil(5)  # 3–7 november, IDAG = 5 november
+        data["begrepp"][4]["omrade"] = data["begrepp"][3]["omrade"]  # 6 och 7 november
+        self.assertFel(data, "har samma område som dagen före")
+
+    def test_samma_omrade_med_dagens_och_morgondagens_ar_fel(self):
+        data = fil(5)
+        data["begrepp"][3]["omrade"] = data["begrepp"][2]["omrade"]  # 5 (i dag) och 6 november
+        self.assertFel(data, "2026-q4-004 (2026-11-06) har samma område")
+
+    def test_samma_omrade_som_redan_visats_godkanns(self):
+        data = fil(5)
+        data["begrepp"][1]["omrade"] = data["begrepp"][0]["omrade"]  # 3 och 4 november, redan visade
+        self.assertEqual(validera(data, None, IDAG), [])
+
+    # MARK: Innehallsversion ökar
+
+    def test_innehallsversion_far_inte_minska(self):
+        gammal = fil()
+        gammal["innehallsversion"] = "2026-11-05"
+        ny = copy.deepcopy(gammal)
+        ny["begrepp"][4]["brodtext"] = "Ny text."
+        ny["innehallsversion"] = "2026-11-04"
+        self.assertFel(ny, "är lägre än den föregående", gammal)
+
+    def test_lopnummer_raknas_i_ordning(self):
+        gammal = fil()
+        gammal["innehallsversion"] = "2026-11-05.3"
+        for version, ok in [("2026-11-05.2", False), ("2026-11-05", False), ("2026-11-05.4", True),
+                            ("2026-11-06", True)]:
+            ny = copy.deepcopy(gammal)
+            ny["begrepp"][4]["brodtext"] = f"Text för {version}."
+            ny["innehallsversion"] = version
+            fel = validera(ny, gammal, IDAG)
+            self.assertEqual(any("är lägre än" in f for f in fel), not ok, f"{version}: {fel}")
+
+    def test_versionsnyckel(self):
+        from validera import versionsnyckel
+        self.assertLess(versionsnyckel("2026-11-03"), versionsnyckel("2026-11-03.2"))
+        self.assertLess(versionsnyckel("2026-11-03.9"), versionsnyckel("2026-11-04"))
 
     def test_andrat_innehall_kraver_ny_innehallsversion(self):
         gammal = fil()

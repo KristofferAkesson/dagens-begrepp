@@ -7,7 +7,7 @@ Körs av GitHub Actions vid varje push och pull request, och kan köras lokalt:
     python3 scripts/validera.py begrepp.json --foregaende origin/main
 
 Med --foregaende jämförs filen med versionen i en annan commit, så att begrepp som
-redan har visats inte tas bort eller byter id eller datum. Skriptet använder bara
+redan har visats inte tas bort eller byter id eller datum, och så att innehallsversion ökar. Skriptet använder bara
 Pythons standardbibliotek.
 """
 
@@ -44,6 +44,12 @@ def las_datum(text: object) -> dt.date | None:
         return None
 
 
+def versionsnyckel(text: str) -> tuple[str, int]:
+    """Gör en innehallsversion jämförbar: 2026-11-03 < 2026-11-03.2 < 2026-11-04."""
+    datum, _, lopnummer = text.partition(".")
+    return datum, int(lopnummer or 1)
+
+
 def ar_innehallsversion(text: object) -> bool:
     """Ett datum, eventuellt följt av ett löpnummer för fler publiceringar samma dag: 2026-11-03.2."""
     if not isinstance(text, str):
@@ -72,6 +78,7 @@ def validera(fil: object, foregaende: object | None = None, idag: dt.date | None
         return fel
 
     fel += _validera_begrepp(begrepp)
+    fel += _validera_omraden(begrepp, idag)
     if isinstance(foregaende, dict):
         fel += _jamfor(fil, foregaende, idag)
     return fel
@@ -132,6 +139,21 @@ def _validera_begrepp(begrepp: list) -> list[str]:
     return fel
 
 
+def _validera_omraden(begrepp: list, idag: dt.date) -> list[str]:
+    """Samma område får inte förekomma två dagar i rad. Bara par där den senare dagen ligger i
+    framtiden kontrolleras: ett par som redan har visats går inte att ändra."""
+    fel: list[str] = []
+    giltiga = [b for b in begrepp if isinstance(b, dict) and las_datum(b.get("datum")) is not None]
+    for fore, b in zip(giltiga, giltiga[1:]):
+        if las_datum(b["datum"]) <= idag:
+            continue
+        omrade = b.get("omrade")
+        if isinstance(omrade, str) and omrade.strip() and omrade == fore.get("omrade"):
+            fel.append(f"Begrepp {b.get('id')} ({b['datum']}) har samma område som dagen före "
+                       f"({fore.get('id')}, {fore['datum']}): {omrade}. Byt plats med ett närliggande begrepp.")
+    return fel
+
+
 def _jamfor(fil: dict, foregaende: dict, idag: dt.date) -> list[str]:
     """Begrepp som redan har varit dagens begrepp får inte tas bort eller byta id eller datum."""
     fel: list[str] = []
@@ -153,8 +175,15 @@ def _jamfor(fil: dict, foregaende: dict, idag: dt.date) -> list[str]:
         elif nya_per_datum.get(gammal.get("datum"), {}).get("id") != gid:
             fel.append(f"Datumet {datum} har redan visats med begreppet {gid} och får inte få ett annat id.")
 
-    if fil.get("innehallsversion") == foregaende.get("innehallsversion") and _innehall(fil) != _innehall(foregaende):
+    ny_version, gammal_version = fil.get("innehallsversion"), foregaende.get("innehallsversion")
+    if ny_version == gammal_version and _innehall(fil) != _innehall(foregaende):
         fel.append("Innehållet har ändrats men innehallsversion är oförändrad. Uppdatera innehallsversion.")
+    elif (ar_innehallsversion(ny_version) and ar_innehallsversion(gammal_version)
+          and versionsnyckel(ny_version) < versionsnyckel(gammal_version)):
+        # Apparna avgör med versionen vilken fil som är nyast; en lägre version kan få dem att
+        # behålla den gamla filen.
+        fel.append(f"innehallsversion {ny_version} är lägre än den föregående, {gammal_version}. "
+                   "Versionen måste öka, annars kan apparna behålla den gamla filen.")
     return fel
 
 
