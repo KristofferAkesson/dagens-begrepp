@@ -11,7 +11,6 @@ Appens kod ligger i ett eget repo.
 | `begrepp.json` | Alla begrepp, ett per dag, i datumordning. |
 | `scripts/validera.py` | Kontrollerar filen. Körs automatiskt vid varje ändring. |
 | `scripts/posta_slack.py` | Schemalägger begreppen i Slack så att de postas exakt 09.30, eller postar via webhook. Körs av GitHub. |
-| `scripts/exportera_slack.py` | Skapar kalkylarket för det äldre Slack-flödet i Workflow Builder. |
 | `scripts/test_skript.py` | Tester för de två skripten. |
 | `.github/workflows/validera.yml` | Kör testerna och valideringen på GitHub, i varje pull request och vid push till main. |
 | `.github/workflows/slack.yml` | Ser till att dagens begrepp postas i Slack klockan 09.30 och håller sig självt aktivt. |
@@ -99,7 +98,8 @@ Varje dag klockan 09.30 svensk tid, både sommar och vinter, postas dagens begre
 
 GitHub startar schemalagda körningar när det finns ledig kapacitet, inte på exakt tid. I december 2026 kom postningen därför ibland flera timmar sent, som mest 18.20. Därför postar arbetsflödet inte själv när repot har en Slack-bot. Var tredje timme lägger det i stället dagens och de närmaste sex dagarnas begrepp som **schemalagda meddelanden** i Slack, och Slack postar dem exakt 09.30 svensk tid, både sommar och vinter.
 
-- Varje körning tar bort de meddelanden som arbetsflödet redan har schemalagt för samma dagar och lägger in dem igen. Varje dag har alltså exakt ett meddelande, och en rättelse i `begrepp.json` följer med till nästa postning.
+- Varje dag har exakt ett schemalagt meddelande. Är `innehallsversion` densamma som vid förra schemaläggningen läggs bara dagar utan meddelande till, till exempel den nya dagen sist i veckan, och befintliga meddelanden rörs inte. Har versionen ökat byts meddelandena ut, så att en rättelse i `begrepp.json` följer med till nästa postning. Vilken version som senast schemalagts sparas i GitHubs cache. En manuell körning byter alltid ut meddelandena.
+- När ett meddelande byts ut läggs det nya in innan det gamla tas bort, så att en dag aldrig står utan.
 - Ett meddelande som ska postas inom tio minuter rörs inte.
 - Står GitHub still en eller flera dagar har Slack ändå begreppen för en vecka framåt.
 - Två körningar arbetar aldrig samtidigt (`concurrency` i arbetsflödet), så samma dag kan inte få två meddelanden.
@@ -146,23 +146,6 @@ python3 scripts/posta_slack.py --schemalagg --prova
 ```
 
 Den tredje visar vad den schemalagda körningen 08.30 UTC skulle göra i dag med webhook, och den sista vilka begrepp som skulle schemaläggas i Slack, utan att anropa Slack.
-
-## Exportera till Slack-arket (äldre flöde)
-
-Behövs bara om kanalen fortfarande använder flödet i Workflow Builder i stället för postningen ovan.
-
-Slack Workflow Builder postar begreppen från ett kalkylark i Google Sheets. Kolumnen Postad håller reda på vilka som redan har postats. Exporten behåller Postad för begrepp som redan finns i arket, så att kön inte börjar om.
-
-1. Ladda ner det nuvarande arket från Google Sheets som xlsx.
-2. Kör:
-
-   ```sh
-   python3 scripts/exportera_slack.py --befintligt nedladdat.xlsx --ut dagens-begrepp-slack.xlsx
-   ```
-
-3. Importera `dagens-begrepp-slack.xlsx` i Google Sheets och ersätt det gamla arket. Ändra inga kolumnrubriker.
-
-Utan `--befintligt` får alla begrepp Postad = nej.
 
 ## Skyddsregel på main
 
