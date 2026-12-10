@@ -19,7 +19,8 @@ per dag, även de dagar klockan ställs om.
 Exakt klockslag: GitHub startar schemalagda körningar när det finns ledig kapacitet, ibland flera
 timmar sent. Med --schemalagg postar skriptet därför inte själv. Det lägger i stället dagens och de
 närmaste dagarnas begrepp som schemalagda meddelanden i Slack, och Slack postar dem exakt 09.30.
-Varje körning byter ut de schemalagda meddelandena, så att en rättelse i texten följer med.
+När innehållet har ändrats byts de schemalagda meddelandena ut, så att en rättelse följer med. Med
+--bara-saknade (innehållet är oförändrat sedan förra körningen) läggs bara saknade dagar till.
 
     SLACK_BOT_TOKEN=… SLACK_KANAL=C0123… python3 scripts/posta_slack.py --schemalagg
     python3 scripts/posta_slack.py --schemalagg --prova     visa planen utan att anropa Slack
@@ -181,25 +182,36 @@ def schemalagda(anropa, kanal: str, fran: dt.datetime, till: dt.datetime) -> lis
             return meddelanden
 
 
-def schemalagg(fil: dict, nu: dt.datetime, anropa, kanal: str) -> list[str]:
-    """Lägger planens begrepp som schemalagda meddelanden i Slack. Meddelanden som appen redan har
-    schemalagt för samma tidpunkter tas först bort, så att varje dag har exakt ett och texten alltid
-    är den senaste. Returnerar en rad per dag, för loggen."""
+def schemalagg(fil: dict, nu: dt.datetime, anropa, kanal: str, bara_saknade: bool = False) -> list[str]:
+    """Lägger planens begrepp som schemalagda meddelanden i Slack, så att varje dag har exakt ett.
+
+    Med `bara_saknade` (innehållet är oförändrat sedan förra körningen) läggs bara dagar utan
+    meddelande till, och befintliga meddelanden rörs inte. Annars byts dagens meddelanden ut så att
+    texten alltid är den senaste. Det nya meddelandet läggs in före det gamla tas bort, så att en dag
+    aldrig står utan. Finns flera meddelanden för samma tid blir bara det nya kvar. Returnerar en rad
+    per dag, för loggen."""
     planerade = plan(fil, nu)
     if not planerade:
         return []
-    tider = {int(tid.timestamp()) for tid, _ in planerade}
-    befintliga = schemalagda(anropa, kanal, planerade[0][0] - dt.timedelta(minutes=1),
-                             planerade[-1][0] + dt.timedelta(minutes=1))
-    for m in befintliga:
-        if int(m.get("post_at", 0)) in tider:
-            anropa("chat.deleteScheduledMessage", {"channel": kanal, "scheduled_message_id": m["id"]})
+    befintliga: dict[int, list[str]] = {}
+    for m in schemalagda(anropa, kanal, planerade[0][0] - dt.timedelta(minutes=1),
+                         planerade[-1][0] + dt.timedelta(minutes=1)):
+        befintliga.setdefault(int(m.get("post_at", 0)), []).append(m["id"])
+
     rader = []
     for tid, b in planerade:
+        post_at = int(tid.timestamp())
+        gamla = befintliga.get(post_at, [])
+        rad = f"{tid:%Y-%m-%d %H.%M}: {b['id']} ({b['rubrik']})"
+        if bara_saknade and len(gamla) == 1:
+            rader.append(f"{rad}, oförändrad")
+            continue
         data = meddelande(b, tid.date())
-        anropa("chat.scheduleMessage", {"channel": kanal, "post_at": int(tid.timestamp()),
+        anropa("chat.scheduleMessage", {"channel": kanal, "post_at": post_at,
                                         "text": data["text"], "blocks": data["blocks"]})
-        rader.append(f"{tid:%Y-%m-%d %H.%M}: {b['id']} ({b['rubrik']})")
+        for mid in gamla:
+            anropa("chat.deleteScheduledMessage", {"channel": kanal, "scheduled_message_id": mid})
+        rader.append(f"{rad}, {'ersatt' if gamla else 'ny'}")
     return rader
 
 
@@ -211,6 +223,8 @@ def main(argv: list[str] | None = None, nu: dt.datetime | None = None, anropa=No
     parser.add_argument("--prova", action="store_true", help="skriv ut meddelandet i stället för att posta")
     parser.add_argument("--schema", metavar="CRON",
                         help="schemat som startade körningen (github.event.schedule); postar bara om det är 09.30 svensk tid")
+    parser.add_argument("--bara-saknade", action="store_true",
+                        help="med --schemalagg: innehållet är oförändrat, lägg bara till dagar som saknar meddelande")
     parser.add_argument("--schemalagg", action="store_true",
                         help=f"lägg dagens och de närmaste {DAGAR_FRAMAT} dagarnas begrepp som schemalagda meddelanden i Slack")
     args = parser.parse_args(argv)
@@ -231,11 +245,12 @@ def main(argv: list[str] | None = None, nu: dt.datetime | None = None, anropa=No
             print("FEL: SLACK_BOT_TOKEN och SLACK_KANAL behövs för att schemalägga.")
             return 1
         try:
-            rader = schemalagg(fil, nu, anropa or slack_anrop(token), kanal)
+            rader = schemalagg(fil, nu, anropa or slack_anrop(token), kanal, bara_saknade=args.bara_saknade)
         except SlackFel as fel:
             print(f"FEL: {fel}")
             return 1
-        print(f"Schemalade {len(rader)} begrepp i Slack:" if rader else "Inget att schemalägga.")
+        lage = "bara saknade dagar, innehållet är oförändrat" if args.bara_saknade else "alla dagar, innehållet kan ha ändrats"
+        print(f"Schemaläggning i Slack ({lage}):" if rader else "Inget att schemalägga.")
         for rad in rader:
             print(f"  {rad}")
         return 0

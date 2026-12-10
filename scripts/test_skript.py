@@ -1,4 +1,4 @@
-"""Tester för validera.py och exportera_slack.py. Körs med:
+"""Tester för validera.py och posta_slack.py. Körs med:
 
     python3 -m unittest discover scripts
 """
@@ -12,7 +12,6 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-import exportera_slack  # noqa: E402
 import posta_slack  # noqa: E402
 from validera import validera  # noqa: E402
 
@@ -228,37 +227,13 @@ class ValideraTests(unittest.TestCase):
         self.assertEqual(validera(fil(), fil(), IDAG), [])
 
 
-class ExporteraSlackTests(unittest.TestCase):
-    def test_postad_overfors_per_id_och_nya_far_nej(self):
-        with tempfile.TemporaryDirectory() as mapp:
-            gammalt = os.path.join(mapp, "gammalt.xlsx")
-            nytt = os.path.join(mapp, "nytt.xlsx")
-            tabell = exportera_slack.rader(fil(3), {})
-            tabell[0][-1] = "ja"
-            exportera_slack.skriv_xlsx(gammalt, tabell, ["Instruktion"])
-
-            data = fil(5)
-            data["begrepp"][1]["id"] = "2026-q4-ersattare"
-            exportera_slack.main(["--fil", self._skriv(mapp, data), "--befintligt", gammalt, "--ut", nytt])
-
-            postad = exportera_slack.las_postad(nytt)
-            self.assertEqual(postad, {"2026-q4-001": "ja", "2026-q4-ersattare": "nej", "2026-q4-003": "nej",
-                                      "2026-q4-004": "nej", "2026-q4-005": "nej"})
-
-    def test_samma_kolumner_som_tidigare(self):
-        rad = exportera_slack.rader(fil(1), {})[0]
-        self.assertEqual(len(rad), len(exportera_slack.KOLUMNER))
-        self.assertEqual(rad[0], "1")
-        self.assertEqual(rad[5], "Illustrativt exempel")
-        self.assertEqual(rad[-1], "nej")
-
-    @staticmethod
-    def _skriv(mapp: str, data: dict) -> str:
-        import json
-        sokvag = os.path.join(mapp, "begrepp.json")
-        with open(sokvag, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False)
-        return sokvag
+def skriv_fil(mapp: str, data: dict) -> str:
+    """Skriver en begrepp.json i en tillfällig mapp och returnerar sökvägen."""
+    import json
+    sokvag = os.path.join(mapp, "begrepp.json")
+    with open(sokvag, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    return sokvag
 
 
 class PostaSlackTests(unittest.TestCase):
@@ -296,7 +271,7 @@ class PostaSlackTests(unittest.TestCase):
         import contextlib
         import io
         with tempfile.TemporaryDirectory() as mapp:
-            sokvag = ExporteraSlackTests._skriv(mapp, fil(3))
+            sokvag = skriv_fil(mapp, fil(3))
             utdata = io.StringIO()
             with contextlib.redirect_stdout(utdata):
                 kod = posta_slack.main(["--fil", sokvag, "--datum", "2026-11-04", "--prova"])
@@ -307,7 +282,7 @@ class PostaSlackTests(unittest.TestCase):
         import contextlib
         import io
         with tempfile.TemporaryDirectory() as mapp:
-            sokvag = ExporteraSlackTests._skriv(mapp, fil(3))
+            sokvag = skriv_fil(mapp, fil(3))
             gammal = os.environ.pop("SLACK_WEBHOOK_URL", None)
             try:
                 with contextlib.redirect_stdout(io.StringIO()):
@@ -373,7 +348,7 @@ class PostningstidTests(unittest.TestCase):
         import contextlib
         import io
         with tempfile.TemporaryDirectory() as mapp:
-            sokvag = ExporteraSlackTests._skriv(mapp, fil(5))
+            sokvag = skriv_fil(mapp, fil(5))
             gammal = os.environ.pop("SLACK_WEBHOOK_URL", None)
             utdata = io.StringIO()
             try:
@@ -390,7 +365,7 @@ class PostningstidTests(unittest.TestCase):
         import contextlib
         import io
         with tempfile.TemporaryDirectory() as mapp:
-            sokvag = ExporteraSlackTests._skriv(mapp, fil(5))
+            sokvag = skriv_fil(mapp, fil(5))
             utdata = io.StringIO()
             with contextlib.redirect_stdout(utdata):
                 kod = posta_slack.main(["--fil", sokvag, "--schema", self.VINTER, "--prova"],
@@ -402,7 +377,7 @@ class PostningstidTests(unittest.TestCase):
         import contextlib
         import io
         with tempfile.TemporaryDirectory() as mapp:
-            sokvag = ExporteraSlackTests._skriv(mapp, fil(5))
+            sokvag = skriv_fil(mapp, fil(5))
             utdata = io.StringIO()
             with contextlib.redirect_stdout(utdata):
                 kod = posta_slack.main(["--fil", sokvag, "--prova"], nu=self.klockan("2026-11-04", timme=14))
@@ -496,6 +471,40 @@ class SchemalaggTests(unittest.TestCase):
         self.assertIn("Dagens begrepp: Rättad rubrik", slack.texter())
         self.assertNotIn("Dagens begrepp: Rubrik 4", slack.texter())
 
+    def test_oforandrat_innehall_ror_inte_befintliga_men_fyller_pa(self):
+        slack = LatsasSlack()
+        posta_slack.schemalagg(fil(20), self.klockan("2026-11-05", 4), slack, "C1")
+        fore = dict(slack.meddelanden)
+        slack.anrop.clear()
+        # Nästa dag: en ny dag har kommit in sist i veckan, resten är oförändrat.
+        rader = posta_slack.schemalagg(fil(20), self.klockan("2026-11-06", 4), slack, "C1", bara_saknade=True)
+        self.assertEqual(slack.anrop.count("chat.scheduleMessage"), 1)
+        self.assertEqual(slack.anrop.count("chat.deleteScheduledMessage"), 0)
+        for mid, m in fore.items():
+            if m["post_at"] >= int(posta_slack.postningstid(dt.date(2026, 11, 6)).timestamp()):
+                self.assertIn(mid, slack.meddelanden)
+        self.assertEqual(sum(r.endswith("oförändrad") for r in rader), 6)
+        self.assertTrue(rader[-1].endswith(", ny"))
+
+    def test_nytt_meddelande_laggs_in_fore_det_gamla_tas_bort(self):
+        slack = LatsasSlack()
+        posta_slack.schemalagg(fil(3), self.klockan("2026-11-05", 4), slack, "C1")  # bara 5 november
+        slack.anrop.clear()
+        posta_slack.schemalagg(fil(3), self.klockan("2026-11-05", 5), slack, "C1")
+        self.assertEqual(slack.anrop, ["chat.scheduledMessages.list", "chat.scheduleMessage",
+                                       "chat.deleteScheduledMessage"])
+
+    def test_dubbletter_stadas_bort(self):
+        slack = LatsasSlack()
+        tid = int(posta_slack.postningstid(dt.date(2026, 11, 5)).timestamp())
+        for _ in range(2):
+            slack("chat.scheduleMessage", {"channel": "C1", "post_at": tid, "text": "gammal"})
+        for bara_saknade in (True, False):
+            rader = posta_slack.schemalagg(fil(3), self.klockan("2026-11-05", 4), slack, "C1",
+                                           bara_saknade=bara_saknade)
+            self.assertEqual(slack.tider(), ["2026-11-05 09.30"])
+            self.assertTrue(rader[0].endswith("ersatt"), rader)
+
     def test_dagar_utan_begrepp_schemalaggs_inte(self):
         slack = LatsasSlack()
         rader = posta_slack.schemalagg(fil(3), self.klockan("2026-11-04", 4), slack, "C1")  # 3–5 nov
@@ -506,7 +515,7 @@ class SchemalaggTests(unittest.TestCase):
         import contextlib
         import io
         with tempfile.TemporaryDirectory() as mapp:
-            sokvag = ExporteraSlackTests._skriv(mapp, fil(20))
+            sokvag = skriv_fil(mapp, fil(20))
             sparade = {k: os.environ.pop(k, None) for k in ("SLACK_BOT_TOKEN", "SLACK_KANAL")}
             try:
                 with contextlib.redirect_stdout(io.StringIO()):
@@ -529,7 +538,7 @@ class SchemalaggTests(unittest.TestCase):
         import io
         slack = LatsasSlack()
         with tempfile.TemporaryDirectory() as mapp:
-            sokvag = ExporteraSlackTests._skriv(mapp, fil(20))
+            sokvag = skriv_fil(mapp, fil(20))
             gammal = os.environ.get("SLACK_KANAL")
             os.environ["SLACK_KANAL"] = "C1"
             try:
@@ -552,7 +561,7 @@ class SchemalaggTests(unittest.TestCase):
             raise posta_slack.SlackFel("Slack svarade not_in_channel på chat.scheduleMessage.")
 
         with tempfile.TemporaryDirectory() as mapp:
-            sokvag = ExporteraSlackTests._skriv(mapp, fil(20))
+            sokvag = skriv_fil(mapp, fil(20))
             os.environ["SLACK_KANAL"] = "C1"
             utdata = io.StringIO()
             try:

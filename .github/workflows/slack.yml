@@ -57,7 +57,22 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Har innehallsversion redan schemalagts i Slack räcker det att lägga till dagar som saknar
+      # meddelande; befintliga meddelanden rörs då inte. Versionen ökar vid varje ändring av
+      # innehållet (regel 6), så en ny version betyder att meddelandena ska bytas ut.
+      - name: Läs innehållsversionen
+        id: version
+        run: echo "version=$(python -c 'import json; print(json.load(open("begrepp.json"))["innehallsversion"])')" >> "$GITHUB_OUTPUT"
+
+      - name: Redan schemalagd?
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .slack-schemalagd
+          key: slack-schemalagd-${{ steps.version.outputs.version }}
+
       - name: Posta dagens begrepp
+        id: posta
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
@@ -67,6 +82,7 @@ jobs:
           DATUM: ${{ inputs.datum }}
           PROVA: ${{ inputs.prova }}
           SCHEMALAGG: ${{ inputs.schemalagg }}
+          OFORANDRAD: ${{ steps.cache.outputs.cache-hit }}
         run: |
           set -- --fil begrepp.json
           # Med Slack-bot schemaläggs begreppen i Slack, både vid schemalagda körningar och när
@@ -74,7 +90,10 @@ jobs:
           if [ -n "$SLACK_BOT_TOKEN" ] && [ -n "$SLACK_KANAL" ] && { [ -n "$SCHEMA" ] || [ "$SCHEMALAGG" = "true" ]; }; then
             set -- "$@" --schemalagg
             if [ "$PROVA" = "true" ] && [ "$SCHEMALAGG" = "true" ]; then set -- "$@" --prova; fi
+            # En manuell körning byter alltid ut meddelandena.
+            if [ "$OFORANDRAD" = "true" ] && [ -n "$SCHEMA" ]; then set -- "$@" --bara-saknade; fi
             python scripts/posta_slack.py "$@"
+            if [ "$PROVA" != "true" ] || [ "$SCHEMALAGG" != "true" ]; then echo "schemalagd=true" >> "$GITHUB_OUTPUT"; fi
             exit 0
           fi
           if [ "$SCHEMALAGG" = "true" ]; then
@@ -85,6 +104,17 @@ jobs:
           if [ -n "$DATUM" ]; then set -- "$@" --datum "$DATUM"; fi
           if [ "$PROVA" = "true" ]; then set -- "$@" --prova; fi
           python scripts/posta_slack.py "$@"
+
+      - name: Kom ihåg att versionen är schemalagd
+        if: steps.posta.outputs.schemalagd == 'true' && steps.cache.outputs.cache-hit != 'true'
+        run: echo "${{ steps.version.outputs.version }}" > .slack-schemalagd
+
+      - name: Spara i cachen
+        if: steps.posta.outputs.schemalagd == 'true' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .slack-schemalagd
+          key: slack-schemalagd-${{ steps.version.outputs.version }}
 
   hall-aktivt:
     if: github.event.schedule == '0 4 1 * *'
