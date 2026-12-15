@@ -17,7 +17,9 @@ Appens kod ligger i ett eget repo.
 
 ## Så fungerar kalendariet
 
-Varje begrepp har ett `datum`. Begreppet med dagens datum är dagens begrepp, för alla användare samtidigt. Kalendariet startade 2026-11-03 och har ett begrepp för varje dag, även helger.
+Varje begrepp har ett `datum`. Begreppet med dagens datum är dagens begrepp, för alla användare samtidigt. Kalendariet startade 2026-11-03 och har ett begrepp för varje dag, även helger. Dagens datum räknas i svensk tid, både i apparna och i valideringen.
+
+**När kalendariet tar slut** visar apparna det senaste begreppet igen, tills ett nytt finns. Slack postar ingenting de dagarna, så att samma begrepp inte postas två gånger. Lägg därför till nya begrepp i god tid. Hur långt kalendariet räcker visar valideringen: den skriver ut det sista datumet.
 
 Ett begrepp ser ut så här:
 
@@ -38,7 +40,24 @@ Ett begrepp ser ut så här:
 }
 ```
 
-Överst i filen finns `schema_version` (alltid 4) och `innehallsversion`, ett datum som ändras vid varje publicering. Publiceras filen flera gånger samma dag läggs ett löpnummer till: `2026-11-03.2`, `2026-11-03.3` och så vidare upp till `.9`. Apparna använder versionen för att avgöra vilken fil som är nyast.
+### Fälten
+
+| Fält | Innehåll |
+| --- | --- |
+| `id` | Unikt id som aldrig ändras när begreppet väl har visats. Fortsätt den senaste serien med nästa lediga nummer. Just nu är serien `2027-q2-` följt av tre siffror. Id:t behöver inte följa datumordningen. |
+| `datum` | Dagen begreppet visas, `ÅÅÅÅ-MM-DD`. |
+| `omrade` | Ett av de sju områdena, stavat exakt så här: Varumärke och tillväxt, Strategi och affär, Kundinsikt och kundupplevelse, Kommunikation och presentation, Innovation och arbetsmetoder, Digitalt, data och AI, Regelverk och ansvar. Valideringen kontrollerar inte stavningen, och ett stavfel blir ett nytt område i apparna. |
+| `rubrik` | Begreppets namn, kort. Hittills som mest 41 tecken. |
+| `brodtext` | Förklaringen. Hittills 470–790 tecken. |
+| `exempel` | Ett exempel på hur begreppet används i praktiken. Hittills 190–460 tecken. |
+| `exempel_typ` | `verkligt` när exemplet handlar om ett verkligt företag eller en verklig händelse; då måste uppgifterna gå att belägga. Annars `illustrativt`, ett påhittat men realistiskt exempel. |
+| `karnan` | Kärnan i en mening. |
+| `termer` | Tre till fem nyckelord, oftast på engelska, som visas som Nyckelord. |
+| `las_vidare` | Oftast två sökfraser, inte webbadresser. Slack gör dem till länkar till en Google-sökning. |
+| `period` | Vilken del av kalendariet begreppet hör till: `Månad 1`, `Månad 2` och så vidare. En period är ungefär en månad av kalendariet, inte en kalendermånad. Fortsätt den sista perioden och börja en ny när den har ungefär 30 begrepp. |
+| `granskad` | Datumet då någon senast kontrollerade begreppets fakta mot källor. Sätt inte dagens datum på ett begrepp som ingen har granskat. |
+
+Överst i filen finns `schema_version` (alltid 4) och `innehallsversion`, ett datum som ändras vid varje publicering. Publiceras filen flera gånger samma dag läggs ett löpnummer till: `2026-11-03.2`, `2026-11-03.3` och så vidare upp till `.9`. Behövs fler publiceringar samma dag, använd morgondagens datum: `2026-11-04` är högre än `2026-11-03.9`. Apparna använder versionen för att avgöra vilken fil som är nyast.
 
 ## Regler
 
@@ -51,17 +70,20 @@ Valideringen stoppar en ändring om något av följande gäller:
 5. Ett begrepp vars datum har kommit har tagits bort eller fått nytt id eller nytt datum. Det gäller även dagens begrepp. Rättelser av texten är tillåtna.
 6. Innehållet har ändrats men `innehallsversion` är densamma som förut, eller `innehallsversion` är lägre än förut. Versionen måste öka, eftersom apparna använder den för att avgöra vilken fil som är nyast: `2026-11-03` < `2026-11-03.2` < `2026-11-04`.
 7. En text innehåller tankstreck som delar upp meningar (KAN:s skrivregler). Tankstreck i intervall, som 0–6, är tillåtna.
-8. Två begrepp från samma område ligger på två dagar i rad. Bara par där den senare dagen ännu inte har kommit kontrolleras, eftersom ett par som redan har visats inte går att ändra. Byt plats med ett närliggande begrepp i samma period.
+8. Två begrepp från samma område ligger på två dagar i rad. Bara par där den senare dagen ännu inte har kommit kontrolleras (räknat i svensk tid), eftersom ett par som redan har visats inte går att ändra. Byt plats med ett närliggande begrepp i samma period.
 
 Begrepp med datum i framtiden får bytas ut eller tas bort fritt, eftersom ingen har sett dem än. Tänk då på att datumen fortfarande ska följa på varandra utan luckor och att samma område inte får hamna två dagar i rad.
 
 ## Lägga till nya begrepp
 
-1. Lägg de nya begreppen sist i `begrepp.json`, med datum som fortsätter dagen efter det sista befintliga.
-2. Ändra `innehallsversion` till dagens datum, eller lägg till ett löpnummer om filen redan har publicerats i dag.
-3. Spara ändringen i repot, via GitHubs webbgränssnitt, GitHub Desktop eller Claude Code. Gör det gärna som en pull request.
-4. Valideringen körs automatiskt. Är den grön kan ändringen gå in i `main`, och då når innehållet apparna inom några minuter.
-5. Slack följer med automatiskt: kanalen får varje dags begrepp från samma fil.
+1. Lägg de nya begreppen sist i `begrepp.json`, med datum som fortsätter dagen efter det sista befintliga. Fyll i alla fält enligt tabellen under Fälten.
+2. Lägg begreppen i en ordning där samma område aldrig hamnar två dagar i rad, inte heller mot det sista befintliga begreppet. Sprid gärna områdena jämnt.
+3. Låt någon kontrollera fakta, särskilt i verkliga exempel och i begrepp om regelverk och AI, och sätt `granskad` till den dagen.
+4. Ändra `innehallsversion` till dagens datum, eller lägg till ett löpnummer om filen redan har publicerats i dag.
+5. Kör gärna valideringen själv innan du sparar (se Köra skripten själv).
+6. Spara ändringen i repot, via GitHubs webbgränssnitt, GitHub Desktop eller Claude Code. Gör det gärna som en pull request.
+7. Valideringen körs automatiskt. Är den grön kan ändringen gå in i `main`, och då når innehållet apparna inom några minuter.
+8. Slack följer med automatiskt: kanalen får varje dags begrepp från samma fil.
 
 Ändra alltid innehållet här först. Appen har en kopia av filen som reserv, men den läser alltid den här filen på `main`. En ändring som bara görs i appens kopia når ingen förrän nästa version av appen. När filen har publicerats här kopieras den till appen.
 
