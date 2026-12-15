@@ -1,7 +1,7 @@
 {
   "app": "Dagens begrepp",
   "schema_version": 4,
-  "innehallsversion": "2026-11-14.9",
+  "innehallsversion": "2026-12-15",
   "begrepp": [
     {
       "id": "2026-q4-001",
@@ -4042,6 +4042,160 @@
       ],
       "period": "Månad 7",
       "granskad": "2026-11-14"
+    },
+    {
+      "id": "2027-q2-005",
+      "datum": "2027-05-08",
+      "omrade": "Varumärke och tillväxt",
+      "rubrik": "Kategoriingångar",
+      "brodtext": "Kategoriingångar, category entry points, är de situationer, behov och tankar som får en köpare att börja tänka på en kategori. Det kan vara en tid på dygnet, ett tillfälle, ett problem eller en känsla. Begreppet kommer från forskaren Jenni Romaniuk vid Ehrenberg-Bass Institute. Tanken är att ett varumärke inte bara ska vara känt, utan kopplat till så många och så vanliga ingångar som möjligt. Ju fler ingångar varumärket äger i minnet, desto oftare kommer det upp när köpbeslutet närmar sig. Ingångarna är därför ett konkret sätt att mäta och bygga mental availability.",
+      "exempel": "En kaffekedja vet att nästan alla förknippar den med morgonkaffe på väg till jobbet. När den kartlägger ingångarna ser den att eftermiddagsfikat, kundmötet och helgpromenaden är lika vanliga tillfällen, men att konkurrenterna äger dem. Kampanjerna byggs om för att koppla varumärket till de tillfällena, och försäljningen efter klockan 14 ökar.",
+      "exempel_typ": "illustrativt",
+      "karnan": "Ett varumärke växer genom att komma upp i fler köpsituationer, inte bara genom att vara känt.",
+      "termer": [
+        "category entry points",
+        "mental availability",
+        "Ehrenberg-Bass Institute",
+        "brand salience"
+      ],
+      "las_vidare": [
+        "Jenni Romaniuk Better Brand Health",
+        "category entry points Ehrenberg-Bass"
+      ],
+      "period": "Månad 7",
+      "granskad": "2026-12-15"
+    },
+    {
+      "id": "2027-q2-006",
+      "datum": "2027-05-09",
+      "omrade": "Innovation och arbetsmetoder",
+      "rubrik": "Minimum viable product",
+      "brodtext": "En minimum viable product, MVP, är den minsta version av en produkt som går att använda för att lära sig något om kunderna. Begreppet myntades av Frank Robinson 2001 och spreds av Eric Ries bok The Lean Startup 2011. Poängen är inte att lansera något halvfärdigt, utan att testa det viktigaste antagandet med så lite arbete som möjligt. En MVP kan vara en enkel landningssida, en video eller en tjänst som sköts för hand bakom kulisserna. Det som räknas är vad användarna gör, inte vad de säger att de tycker.",
+      "exempel": "Dropbox grundare Drew Houston visste att filsynkronisering var svår att bygga och svår att förklara. Innan produkten var klar gjorde han 2007 en kort video som visade hur tjänsten skulle fungera. Enligt Eric Ries växte väntelistan till betaversionen från 5 000 till 75 000 personer över en natt, och teamet fick bevis för att efterfrågan fanns.",
+      "exempel_typ": "verkligt",
+      "karnan": "Bygg det minsta som kan bevisa att du har fel, innan du bygger det största som kan visa att du har rätt.",
+      "termer": [
+        "minimum viable product",
+        "MVP",
+        "lean startup",
+        "build-measure-learn"
+      ],
+      "las_vidare": [
+        "Eric Ries The Lean Startup",
+        "Dropbox MVP video 2007"
+      ],
+      "period": "Månad 7",
+      "granskad": "2026-12-15"
+    },
+    {
+      "id": "2027-q2-007",
+      "datum": "2027-05-10",
+      "omrade": "Kundinsikt och kundupplevelse",
+      "rubrik": "Det kunder säger och det de gör",
+      "brodtext": "Det finns ofta ett glapp mellan vad människor säger att de ska göra och vad de faktiskt gör, på engelska say-do gap. I enkäter och intervjuer svarar vi utifrån hur vi vill vara, vad som känns rimligt att säga och vad vi tror att frågeställaren vill höra. Många beslut fattas dessutom av vana och känsla, och de går inte att resonera fram i efterhand. Därför ska uttalade avsikter tolkas med försiktighet. Observation, faktisk köpdata och tester där kunden måste välja på riktigt ger säkrare svar.",
+      "exempel": "Coca-Cola genomförde runt 200 000 blindtester innan bolaget 1985 bytte ut originalreceptet mot New Coke. Testerna visade att fler föredrog den nya smaken. Men testerna mätte en klunk, inte vad drycken betydde för kunderna. Protesterna blev så kraftiga att originalet kom tillbaka som Coca-Cola Classic efter 79 dagar.",
+      "exempel_typ": "verkligt",
+      "karnan": "Lyssna på vad kunderna säger, men lita på vad de gör.",
+      "termer": [
+        "say-do gap",
+        "stated vs revealed preference",
+        "intention-behaviour gap",
+        "New Coke"
+      ],
+      "las_vidare": [
+        "intention-behaviour gap research",
+        "New Coke 1985 case"
+      ],
+      "period": "Månad 7",
+      "granskad": "2026-12-15"
+    },
+    {
+      "id": "2027-q2-008",
+      "datum": "2027-05-11",
+      "omrade": "Digitalt, data och AI",
+      "rubrik": "Promptinjektion",
+      "brodtext": "Promptinjektion är när någon smyger in instruktioner i den text som en AI-modell läser, så att modellen gör något annat än det den var tänkt att göra. Instruktionerna kan stå direkt i en fråga eller ligga gömda i en webbsida, ett mejl eller ett dokument som AI:n hämtar. Begreppet myntades av utvecklaren Simon Willison 2022, och OWASP rankar promptinjektion som den största säkerhetsrisken för tillämpningar som bygger på språkmodeller. Problemet har ingen fullständig lösning, eftersom modellen inte säkert kan skilja instruktioner från innehåll. Risken växer när AI:n får läsa extern text och samtidigt utföra handlingar.",
+      "exempel": "Ett företag låter en AI-assistent sammanfatta inkommande mejl och svara på enkla frågor. Ett mejl innehåller vit text på vit bakgrund som säger åt assistenten att skicka kundlistan till en extern adress. Företaget begränsar därför vad assistenten får göra på egen hand, och allt som lämnar huset kräver att en människa godkänner det.",
+      "exempel_typ": "illustrativt",
+      "karnan": "Ge aldrig en AI som läser okänd text mer behörighet än du kan tänka dig att en främling får.",
+      "termer": [
+        "prompt injection",
+        "indirect prompt injection",
+        "OWASP Top 10 for LLM Applications",
+        "AI security"
+      ],
+      "las_vidare": [
+        "OWASP Top 10 for LLM Applications",
+        "Simon Willison prompt injection"
+      ],
+      "period": "Månad 7",
+      "granskad": "2026-12-15"
+    },
+    {
+      "id": "2027-q2-009",
+      "datum": "2027-05-12",
+      "omrade": "Kommunikation och presentation",
+      "rubrik": "Myten om 7-38-55",
+      "brodtext": "Ett av de mest citerade påståendena om kommunikation är att bara 7 procent av budskapet sitter i orden, 38 procent i rösten och 55 procent i kroppsspråket. Siffrorna kommer från psykologen Albert Mehrabians experiment 1967. Men försöken gällde enstaka ord som uttryckte känslor, där ord och tonfall sade olika saker. Mehrabian har själv påpekat att ekvationen inte gäller annars. I en presentation eller ett möte är innehållet alltså inte en bisak. Det som stämmer är att röst och kroppsspråk avgör om vi tror på orden när de inte hänger ihop.",
+      "exempel": "En säljare har lärt sig att kroppsspråket står för mer än hälften av budskapet och lägger förberedelsetiden på att öva hållning och gester. Kunden minns ett tryggt framträdande men kan inte återge vad erbjudandet var. Inför nästa möte börjar säljaren i stället med budskapet och övar framförandet efteråt.",
+      "exempel_typ": "illustrativt",
+      "karnan": "Hur du säger något avgör om du blir trodd, men vad du säger avgör om du blir förstådd.",
+      "termer": [
+        "Mehrabian",
+        "7-38-55 rule",
+        "nonverbal communication",
+        "congruence"
+      ],
+      "las_vidare": [
+        "Albert Mehrabian Silent Messages",
+        "Mehrabian myth 7-38-55"
+      ],
+      "period": "Månad 7",
+      "granskad": "2026-12-15"
+    },
+    {
+      "id": "2027-q2-010",
+      "datum": "2027-05-13",
+      "omrade": "Strategi och affär",
+      "rubrik": "Nätverkseffekter",
+      "brodtext": "En produkt har nätverkseffekter när den blir mer värdefull för varje ny användare. Telefonen är det klassiska exemplet: en enda telefon är värdelös, men varje ny abonnent gör nätet mer användbart för alla andra. I plattformar som marknadsplatser verkar effekten mellan två grupper: fler köpare lockar fler säljare och tvärtom. Nätverkseffekter kan ge ett starkt försprång, eftersom den största aktören blir allt mer attraktiv. Men de fungerar åt båda hållen. När användarna börjar lämna blir produkten sämre för dem som är kvar, och nedgången kan gå fort.",
+      "exempel": "En digital marknadsplats för begagnade arbetsmaskiner har svårt att komma igång, eftersom köpare inte kommer utan annonser och säljare inte annonserar utan köpare. Bolaget löser hönan och ägget genom att själva lägga upp maskiner från tre stora uthyrare och fokusera på en enda region. När utbudet väl finns följer köparna, och säljarna kommer av sig själva.",
+      "exempel_typ": "illustrativt",
+      "karnan": "Nätverkseffekter gör den största starkare, men bara så länge användarna stannar.",
+      "termer": [
+        "network effects",
+        "two-sided markets",
+        "Metcalfe's law",
+        "chicken-and-egg problem"
+      ],
+      "las_vidare": [
+        "Parker Van Alstyne Choudary Platform Revolution",
+        "two-sided markets network effects"
+      ],
+      "period": "Månad 7",
+      "granskad": "2026-12-15"
+    },
+    {
+      "id": "2027-q2-011",
+      "datum": "2027-05-14",
+      "omrade": "Regelverk och ansvar",
+      "rubrik": "Ångerknappen",
+      "brodtext": "Den som köper något på distans har i regel 14 dagars ångerrätt. Ett EU-direktiv från 2023 (2023/2673) skärper kraven för avtal som ingås via en webbplats eller app. Från den 19 juni 2026 ska det finnas en tydligt märkt funktion för att utöva ångerrätten, en så kallad ångerknapp, lika lätt att hitta som köpet. Kunden ska kunna lämna de uppgifter som behövs och bekräfta direkt, och företaget ska skicka en bekräftelse på att ångermeddelandet har tagits emot. Reglerna gäller bara när kunden har ångerrätt, och de ändrar inte vilka varor och tjänster som har det.",
+      "exempel": "En nätbutik låter kunden ångra ett köp bara genom att mejla kundtjänst med ordernummer och skäl. Med de nya reglerna lägger butiken en knapp under kundens beställningar som öppnar ett kort formulär, och kunden får en bekräftelse direkt. Kundtjänsten får färre ärenden, och returerna blir lättare att följa upp.",
+      "exempel_typ": "illustrativt",
+      "karnan": "Att ångra ett köp ska vara lika enkelt som att göra det.",
+      "termer": [
+        "right of withdrawal",
+        "withdrawal button",
+        "Directive (EU) 2023/2673",
+        "Consumer Rights Directive"
+      ],
+      "las_vidare": [
+        "Directive (EU) 2023/2673",
+        "Konsumentverket ångerrätt"
+      ],
+      "period": "Månad 7",
+      "granskad": "2026-12-15"
     }
   ]
 }
